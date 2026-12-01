@@ -114,54 +114,78 @@ public class MazeSolver {
 
         /** Randomized depth-first traversal connects every cell to the maze. */
         void carveMaze(Random random) {
-            Set<Cell> visitedCells = new HashSet<>();
-            Stack<Cell> generationStack = new Stack<>();
-            Cell startCell = cells[0][0];
-            generationStack.push(startCell);
-            visitedCells.add(startCell);
+            int totalCells = mazeSize * mazeSize;
+            boolean[] visited = new boolean[totalCells];
+            int[] stack = new int[totalCells];
+            int stackSize = 0;
 
-            while (!generationStack.isEmpty()) {
-                Cell currentCell = generationStack.peek();
-                // Collect directions leading to cells not yet connected to the maze.
-                List<Direction> availableDirections = new ArrayList<>();
-                for (Direction direction : Direction.values()) {
-                    Cell neighborCell = getNeighbor(currentCell, direction);
-                    if (neighborCell != null && !visitedCells.contains(neighborCell)) {
-                        availableDirections.add(direction);
+            stack[stackSize++] = 0;
+            visited[0] = true;
+
+            Direction[] allDirs = Direction.values();
+            Direction[] availableDirs = new Direction[4];
+
+            while (stackSize > 0) {
+                int currentIdx = stack[stackSize - 1];
+                int row = currentIdx / mazeSize;
+                int col = currentIdx % mazeSize;
+                Cell currentCell = cells[row][col];
+
+                int availableCount = 0;
+                for (Direction direction : allDirs) {
+                    int nRow = row;
+                    int nCol = col;
+                    switch (direction) {
+                        case NORTH -> nRow--;
+                        case EAST -> nCol++;
+                        case SOUTH -> nRow++;
+                        case WEST -> nCol--;
+                    }
+                    if (nRow >= 0 && nRow < mazeSize && nCol >= 0 && nCol < mazeSize) {
+                        int nextIdx = nRow * mazeSize + nCol;
+                        if (!visited[nextIdx]) {
+                            availableDirs[availableCount++] = direction;
+                        }
                     }
                 }
 
-                if (availableDirections.isEmpty()) {
-                    // Backtrack when there are no unvisited neighbors.
-                    generationStack.pop();
+                if (availableCount == 0) {
+                    stackSize--;
                 } else {
-                    int randomIndex = random.nextInt(availableDirections.size());
-                    Direction direction = availableDirections.get(randomIndex);
-                    Cell neighborCell = getNeighbor(currentCell, direction);
-                    openPassage(currentCell, direction);
-                    visitedCells.add(neighborCell);
-                    generationStack.push(neighborCell);
+                    Direction chosenDir = availableDirs[random.nextInt(availableCount)];
+                    openPassage(currentCell, chosenDir);
+                    int nRow = row;
+                    int nCol = col;
+                    switch (chosenDir) {
+                        case NORTH -> nRow--;
+                        case EAST -> nCol++;
+                        case SOUTH -> nRow++;
+                        case WEST -> nCol--;
+                    }
+                    int nextIdx = nRow * mazeSize + nCol;
+                    visited[nextIdx] = true;
+                    stack[stackSize++] = nextIdx;
                 }
             }
         }
 
-        /** Examine each shared interior wall once, opening some to create loops. */
         void addAlternativeRoutes(Random random) {
             for (int row = 0; row < mazeSize; row++) {
                 for (int column = 0; column < mazeSize; column++) {
                     Cell currentCell = cells[row][column];
-                    // East and south suffice because each wall is shared by two cells.
-                    for (Direction direction : List.of(Direction.EAST, Direction.SOUTH)) {
-                        if (getNeighbor(currentCell, direction) != null
-                                && currentCell.hasWall(direction)
-                                && random.nextInt(100) < EXTRA_OPEN_PERCENT) {
-                            openPassage(currentCell, direction);
-                        }
+                    if (column + 1 < mazeSize
+                            && currentCell.hasWall(Direction.EAST)
+                            && random.nextInt(100) < EXTRA_OPEN_PERCENT) {
+                        openPassage(currentCell, Direction.EAST);
+                    }
+                    if (row + 1 < mazeSize
+                            && currentCell.hasWall(Direction.SOUTH)
+                            && random.nextInt(100) < EXTRA_OPEN_PERCENT) {
+                        openPassage(currentCell, Direction.SOUTH);
                     }
                 }
             }
         }
-
         /** Collect adjacent cells accessible through open passages. */
         List<Cell> findReachableNeighbors(Cell currentCell) {
             List<Cell> reachableNeighbors = new ArrayList<>();
