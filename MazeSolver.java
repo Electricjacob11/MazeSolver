@@ -176,28 +176,58 @@ public class MazeSolver {
 
         /** BFS visits cells in increasing distance from the start. */
         SearchResult solve() {
-            Cell startCell = cells[0][0];
-            Cell goalCell = cells[mazeSize - 1][mazeSize - 1];
-            Queue<Cell> searchQueue = new LinkedList<>();
-            // Each grid location has exactly one Cell, so reference equality suffices.
-            Set<Cell> visitedCells = new HashSet<>();
-            Map<Cell, Cell> predecessors = new HashMap<>();
-            searchQueue.add(startCell);
-            visitedCells.add(startCell);
+            int totalCells = mazeSize * mazeSize;
+            int startIdx = 0;
+            int goalIdx = totalCells - 1;
+
+            int[] queue = new int[totalCells];
+            boolean[] visited = new boolean[totalCells];
+            int[] parent = new int[totalCells];
+            parent[startIdx] = -1;
+
+            int head = 0;
+            int tail = 0;
+            queue[tail++] = startIdx;
+            visited[startIdx] = true;
+
+            Direction[] directions = Direction.values();
             int cellsExplored = 0;
 
-            while (!searchQueue.isEmpty()) {
-                Cell currentCell = searchQueue.remove();
+            while (head < tail) {
+                int currentIdx = queue[head++];
                 cellsExplored++;
-                if (currentCell == goalCell) {
-                    int pathLength = reconstructPath(startCell, goalCell, predecessors);
+                if (currentIdx == goalIdx) {
+                    int pathLength = 0;
+                    for (int cur = goalIdx; cur != startIdx; cur = parent[cur]) {
+                        pathLength++;
+                    }
                     return new SearchResult(cellsExplored, pathLength);
                 }
-                for (Cell neighborCell : findReachableNeighbors(currentCell)) {
-                    // Mark cells when discovered so they enter the queue only once.
-                    if (visitedCells.add(neighborCell)) {
-                        predecessors.put(neighborCell, currentCell);
-                        searchQueue.add(neighborCell);
+
+                int row = currentIdx / mazeSize;
+                int col = currentIdx % mazeSize;
+                Cell currentCell = cells[row][col];
+
+                for (Direction direction : directions) {
+                    if (currentCell.hasWall(direction)) {
+                        continue;
+                    }
+                    int nRow = row;
+                    int nCol = col;
+                    switch (direction) {
+                        case NORTH -> nRow--;
+                        case EAST -> nCol++;
+                        case SOUTH -> nRow++;
+                        case WEST -> nCol--;
+                    }
+                    if (nRow < 0 || nRow >= mazeSize || nCol < 0 || nCol >= mazeSize) {
+                        continue;
+                    }
+                    int nextIdx = nRow * mazeSize + nCol;
+                    if (!visited[nextIdx]) {
+                        visited[nextIdx] = true;
+                        parent[nextIdx] = currentIdx;
+                        queue[tail++] = nextIdx;
                     }
                 }
             }
