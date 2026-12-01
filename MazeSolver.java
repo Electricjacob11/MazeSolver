@@ -11,12 +11,26 @@ import java.util.Queue;
 import java.util.Random;
 import java.util.Set;
 import java.util.Stack;
+import java.util.Arrays;
 
 /** Generates a square maze and finds a shortest path using breadth-first search. */
 public class MazeSolver {
     // Percentage of remaining interior walls opened to create alternative routes.
     static final int EXTRA_OPEN_PERCENT = 10;
+    static final byte WALL_NORTH = 1;
+    static final byte WALL_EAST  = 2;
+    static final byte WALL_SOUTH = 4;
+    static final byte WALL_WEST  = 8;
+    static final byte ALL_WALLS  = (byte) (WALL_NORTH | WALL_EAST | WALL_SOUTH | WALL_WEST);
 
+    static byte wallMask(Direction direction) {
+        return switch (direction) {
+            case NORTH -> WALL_NORTH;
+            case EAST  -> WALL_EAST;
+            case SOUTH -> WALL_SOUTH;
+            case WEST  -> WALL_WEST;
+        };
+    }
     enum Direction {
         NORTH, EAST, SOUTH, WEST;
 
@@ -67,52 +81,51 @@ public class MazeSolver {
     }
 
     /** Stores one Cell object per grid location. Rows increase downward. */
+    /** Stores 4 wall bits per cell in a contiguous byte array. */
     static class Maze {
         final int mazeSize;
-        final Cell[][] cells;
+        final byte[] walls;
 
         Maze(int mazeSize) {
             this.mazeSize = mazeSize;
-            cells = new Cell[mazeSize][mazeSize];
-            for (int row = 0; row < mazeSize; row++) {
-                for (int column = 0; column < mazeSize; column++) {
-                    cells[row][column] = new Cell(row, column);
-                }
-            }
+            this.walls = new byte[mazeSize * mazeSize];
+            Arrays.fill(this.walls, ALL_WALLS);
         }
 
-        /** Return the adjacent cell, or null at the boundary, regardless of walls. */
-        Cell getNeighbor(Cell currentCell, Direction direction) {
-            int neighborRow = currentCell.row;
-            int neighborColumn = currentCell.column;
+        /** Return adjacent cell index, or -1 if outside the grid. */
+        int neighborIndex(int index, Direction direction) {
+            int row = index / mazeSize;
+            int col = index % mazeSize;
             switch (direction) {
-                case NORTH -> neighborRow--;
-                case EAST -> neighborColumn++;
-                case SOUTH -> neighborRow++;
-                case WEST -> neighborColumn--;
+                case NORTH -> row--;
+                case EAST  -> col++;
+                case SOUTH -> row++;
+                case WEST  -> col--;
             }
-            if (neighborRow < 0 || neighborRow >= mazeSize
-                    || neighborColumn < 0 || neighborColumn >= mazeSize) {
-                return null;
+            if (row < 0 || row >= mazeSize || col < 0 || col >= mazeSize) {
+                return -1;
             }
-            return cells[neighborRow][neighborColumn];
+            return row * mazeSize + col;
         }
 
-        /** Remove both sides of a shared wall between adjacent cells. */
-        void openPassage(Cell currentCell, Direction direction) {
-            Cell neighborCell = getNeighbor(currentCell, direction);
-            currentCell.removeWall(direction);
-            neighborCell.removeWall(direction.opposite());
+        /** Check whether the wall on the given side of a cell is still intact. */
+        boolean hasWall(int index, Direction direction) {
+            return (walls[index] & wallMask(direction)) != 0;
         }
 
-        /** Generate passages in a newly constructed, fully walled maze. */
+        /** Clear both sides of a shared wall between adjacent cells. */
+        void openPassage(int currentIndex, Direction direction) {
+            int neighborIdx = neighborIndex(currentIndex, direction);
+            walls[currentIndex] &= (byte) ~wallMask(direction);
+            walls[neighborIdx] &= (byte) ~wallMask(direction.opposite());
+        }
+
         void generate(long randomSeed) {
             Random random = new Random(randomSeed);
             carveMaze(random);
             addAlternativeRoutes(random);
         }
 
-        /** Randomized depth-first traversal connects every cell to the maze. */
         void carveMaze(Random random) {
             int totalCells = mazeSize * mazeSize;
             boolean[] visited = new boolean[totalCells];
@@ -127,25 +140,12 @@ public class MazeSolver {
 
             while (stackSize > 0) {
                 int currentIdx = stack[stackSize - 1];
-                int row = currentIdx / mazeSize;
-                int col = currentIdx % mazeSize;
-                Cell currentCell = cells[row][col];
-
                 int availableCount = 0;
+
                 for (Direction direction : allDirs) {
-                    int nRow = row;
-                    int nCol = col;
-                    switch (direction) {
-                        case NORTH -> nRow--;
-                        case EAST -> nCol++;
-                        case SOUTH -> nRow++;
-                        case WEST -> nCol--;
-                    }
-                    if (nRow >= 0 && nRow < mazeSize && nCol >= 0 && nCol < mazeSize) {
-                        int nextIdx = nRow * mazeSize + nCol;
-                        if (!visited[nextIdx]) {
-                            availableDirs[availableCount++] = direction;
-                        }
+                    int nextIdx = neighborIndex(currentIdx, direction);
+                    if (nextIdx >= 0 && !visited[nextIdx]) {
+                        availableDirs[availableCount++] = direction;
                     }
                 }
 
@@ -153,16 +153,8 @@ public class MazeSolver {
                     stackSize--;
                 } else {
                     Direction chosenDir = availableDirs[random.nextInt(availableCount)];
-                    openPassage(currentCell, chosenDir);
-                    int nRow = row;
-                    int nCol = col;
-                    switch (chosenDir) {
-                        case NORTH -> nRow--;
-                        case EAST -> nCol++;
-                        case SOUTH -> nRow++;
-                        case WEST -> nCol--;
-                    }
-                    int nextIdx = nRow * mazeSize + nCol;
+                    int nextIdx = neighborIndex(currentIdx, chosenDir);
+                    openPassage(currentIdx, chosenDir);
                     visited[nextIdx] = true;
                     stack[stackSize++] = nextIdx;
                 }
@@ -171,34 +163,23 @@ public class MazeSolver {
 
         void addAlternativeRoutes(Random random) {
             for (int row = 0; row < mazeSize; row++) {
+                int rowOffset = row * mazeSize;
                 for (int column = 0; column < mazeSize; column++) {
-                    Cell currentCell = cells[row][column];
+                    int currentIdx = rowOffset + column;
                     if (column + 1 < mazeSize
-                            && currentCell.hasWall(Direction.EAST)
+                            && hasWall(currentIdx, Direction.EAST)
                             && random.nextInt(100) < EXTRA_OPEN_PERCENT) {
-                        openPassage(currentCell, Direction.EAST);
+                        openPassage(currentIdx, Direction.EAST);
                     }
                     if (row + 1 < mazeSize
-                            && currentCell.hasWall(Direction.SOUTH)
+                            && hasWall(currentIdx, Direction.SOUTH)
                             && random.nextInt(100) < EXTRA_OPEN_PERCENT) {
-                        openPassage(currentCell, Direction.SOUTH);
+                        openPassage(currentIdx, Direction.SOUTH);
                     }
                 }
             }
         }
-        /** Collect adjacent cells accessible through open passages. */
-        List<Cell> findReachableNeighbors(Cell currentCell) {
-            List<Cell> reachableNeighbors = new ArrayList<>();
-            for (Direction direction : Direction.values()) {
-                Cell neighborCell = getNeighbor(currentCell, direction);
-                if (neighborCell != null && !currentCell.hasWall(direction)) {
-                    reachableNeighbors.add(neighborCell);
-                }
-            }
-            return reachableNeighbors;
-        }
 
-        /** BFS visits cells in increasing distance from the start. */
         SearchResult solve() {
             int totalCells = mazeSize * mazeSize;
             int startIdx = 0;
@@ -228,27 +209,12 @@ public class MazeSolver {
                     return new SearchResult(cellsExplored, pathLength);
                 }
 
-                int row = currentIdx / mazeSize;
-                int col = currentIdx % mazeSize;
-                Cell currentCell = cells[row][col];
-
                 for (Direction direction : directions) {
-                    if (currentCell.hasWall(direction)) {
+                    if (hasWall(currentIdx, direction)) {
                         continue;
                     }
-                    int nRow = row;
-                    int nCol = col;
-                    switch (direction) {
-                        case NORTH -> nRow--;
-                        case EAST -> nCol++;
-                        case SOUTH -> nRow++;
-                        case WEST -> nCol--;
-                    }
-                    if (nRow < 0 || nRow >= mazeSize || nCol < 0 || nCol >= mazeSize) {
-                        continue;
-                    }
-                    int nextIdx = nRow * mazeSize + nCol;
-                    if (!visited[nextIdx]) {
+                    int nextIdx = neighborIndex(currentIdx, direction);
+                    if (nextIdx >= 0 && !visited[nextIdx]) {
                         visited[nextIdx] = true;
                         parent[nextIdx] = currentIdx;
                         queue[tail++] = nextIdx;
@@ -256,17 +222,6 @@ public class MazeSolver {
                 }
             }
             return new SearchResult(cellsExplored, -1);
-        }
-
-        /** Follow predecessor links backward and count the moves in the path. */
-        int reconstructPath(Cell startCell, Cell goalCell, Map<Cell, Cell> predecessors) {
-            int pathLength = 0;
-            Cell pathCell = goalCell;
-            while (pathCell != startCell) {
-                pathCell = predecessors.get(pathCell);
-                pathLength++;
-            }
-            return pathLength;
         }
     }
 
